@@ -1,0 +1,8 @@
+# Test and coverage output
+*.test
+*.out
+coverage.*
+
+# Local workspace files
+go.work
+go.work.sum
