@@ -3,7 +3,7 @@
 Structured, typed error values for Go. Package `wserror`, standard library only.
 
 ```sh
-go get github.com/ws-base-libs/ws-error-go@v0.1.0
+go get github.com/ws-base-libs/ws-error-go@v0.1.1
 ```
 
 Requires Go 1.27 or later.
@@ -71,10 +71,10 @@ type CodedError interface {
 }
 
 type Error[Code ~string] struct {
-	Code    Code
-	Message string
-	Source  string
-	Cause   error
+	Code    Code   `json:"code"`
+	Message string `json:"message,omitempty"`
+	Source  string `json:"source,omitempty"`
+	Cause   error  `json:"-"`
 }
 
 func New[Code ~string](code Code, message, source string) error
@@ -95,3 +95,14 @@ func Wrap[Code ~string](code Code, message, source string, cause error) error
   failure path.
 - `errors.As` with `*Error[Code]` matches only that exact code type. With more
   than one structured error in a chain, `errors.As` returns the outermost match.
+- `errors.Is` follows `Cause` and does **not** compare `Code` values. To inspect
+  a code, use `errors.As` with `*Error[Code]` or `CodedError`.
+- `CodedError` is a published interface: adding a method to it is a breaking
+  change.
+- The argument order of `New` and `Wrap` is `(code, message, source[, cause])`:
+  `message` comes before `source`.
+- `Cause` is tagged `json:"-"`, so `encoding/json` leaves it out instead of
+  silently marshalling an ordinary Go error as `{}`. For wire responses, copy
+  the values you need into a dedicated wire error DTO.
+- `Error()` does not panic if `Cause` is a typed nil whose own `Error()` method
+  is not nil-safe; a nil pointer of that kind is shown as `<nil>`.

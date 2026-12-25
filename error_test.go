@@ -1,6 +1,7 @@
 package wserror_test
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -100,6 +101,68 @@ func TestErrorFormat(t *testing.T) {
 			}
 			if got != strings.TrimSpace(got) || strings.HasSuffix(got, ":") || strings.HasPrefix(got, ":") {
 				t.Errorf("Error() = %q has stray spaces or colons", got)
+			}
+		})
+	}
+}
+
+// badErr has an Error method that panics on a nil receiver.
+type badErr struct{ msg string }
+
+func (b *badErr) Error() string { return b.msg }
+
+// safeErr has an Error method that handles a nil receiver.
+type safeErr struct{}
+
+func (*safeErr) Error() string { return "nil-safe" }
+
+func TestTypedNilCause(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		cause error
+		want  string
+	}{
+		{"panicking Error", (*badErr)(nil), "src [C]: msg: <nil>"},
+		{"nil-safe Error", (*safeErr)(nil), "src [C]: msg: nil-safe"},
+		{"non-nil pointer", &badErr{msg: "boom"}, "src [C]: msg: boom"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			err := wserror.Wrap(testCode("C"), "msg", "src", tc.cause)
+			if got := err.Error(); got != tc.want {
+				t.Errorf("Error() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestJSON(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		err  error
+		want string
+	}{
+		{"all fields", wserror.New(codeNotFound, "missing", "store"), `{"code":"NotFound","message":"missing","source":"store"}`},
+		{"ordinary cause", wserror.Wrap(codeNotFound, "missing", "store", errSentinel), `{"code":"NotFound","message":"missing","source":"store"}`},
+		{"exported cause fields", wserror.Wrap(codeNotFound, "", "", &json.SyntaxError{Offset: 7}), `{"code":"NotFound"}`},
+		{"zero values", wserror.New(testCode(""), "", ""), `{"code":""}`},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := json.Marshal(tc.err)
+			if err != nil {
+				t.Fatalf("Marshal() error = %v", err)
+			}
+			if string(got) != tc.want {
+				t.Errorf("Marshal() = %s, want %s", got, tc.want)
 			}
 		})
 	}

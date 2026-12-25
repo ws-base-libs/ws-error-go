@@ -2,7 +2,11 @@
 // message, a source and an optional cause.
 package wserror
 
-import "strings"
+import (
+	"fmt"
+	"reflect"
+	"strings"
+)
 
 // CodedError is the non-generic view of a structured error. Use it with
 // errors.As when the concrete code type is unknown or irrelevant.
@@ -16,10 +20,11 @@ type CodedError interface {
 // Error is a structured error value whose code has a caller-defined string type.
 // Its methods are safe to call on a nil pointer.
 type Error[Code ~string] struct {
-	Code    Code
-	Message string
-	Source  string
-	Cause   error
+	Code    Code   `json:"code"`
+	Message string `json:"message,omitempty"`
+	Source  string `json:"source,omitempty"`
+	// Cause is excluded from JSON: most error values would marshal as {}.
+	Cause error `json:"-"`
 }
 
 var _ CodedError = (*Error[string])(nil)
@@ -37,7 +42,8 @@ func Wrap[Code ~string](code Code, message, source string, cause error) error {
 
 // Error formats the value as "Source [Code]: Message: Cause". Empty parts are
 // omitted together with their separators. It returns "unknown error" if every
-// part is empty and "<nil>" for a nil receiver.
+// part is empty and "<nil>" for a nil receiver. A typed-nil Cause whose Error
+// method is not nil-safe does not cause a panic.
 func (e *Error[Code]) Error() string {
 	if e == nil {
 		return "<nil>"
@@ -53,7 +59,7 @@ func (e *Error[Code]) Error() string {
 
 	var cause string
 	if e.Cause != nil {
-		cause = e.Cause.Error()
+		cause = causeText(e.Cause)
 	}
 
 	parts := make([]string, 0, 3)
@@ -66,6 +72,18 @@ func (e *Error[Code]) Error() string {
 		return "unknown error"
 	}
 	return strings.Join(parts, ": ")
+}
+
+// causeText returns err.Error(). A typed-nil err goes through fmt instead,
+// which recovers if its methods panic on the nil value.
+func causeText(err error) string {
+	switch v := reflect.ValueOf(err); v.Kind() {
+	case reflect.Chan, reflect.Func, reflect.Map, reflect.Pointer, reflect.Slice, reflect.UnsafePointer:
+		if v.IsNil() {
+			return fmt.Sprint(err)
+		}
+	}
+	return err.Error()
 }
 
 // Unwrap returns the cause, or nil.
